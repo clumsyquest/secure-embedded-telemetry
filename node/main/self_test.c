@@ -15,8 +15,9 @@ void test(uint8_t *payload, size_t len){
 	static uint8_t tag[16];
 	static uint8_t iv[12];
 	static uint8_t decrypted[256];
+	static uint8_t key[32]= {0};
 
-	encrypt_init();
+	encrypt_init(key, key);
 	gcm_encrypt(payload, len, ciphertext, tag, iv);
 	int r= gcm_decrypt(ciphertext, len, decrypted, iv,tag);
 	if (r==0 && memcmp(decrypted,payload,len)==0) ESP_LOGI(TAG, "test okay");

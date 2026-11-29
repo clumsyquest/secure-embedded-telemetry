@@ -11,16 +11,11 @@
 
 #include "wifi_connect.h"
 #include "udp_client.h"
-#include "encrypt.h"
-#include "self_test.h"
-#include "atecc_key.h"
 
 #define TAG "telemetry"
 
 void app_main(void)
 {
-   uint8_t msg[]= "message de test";
-   test(msg,strlen((char*)msg));
 
    esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND){
@@ -33,8 +28,6 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     wifi_connect_sta();
-    ESP_LOGI(TAG,"atecc start");
-    atecc_key();
     ESP_LOGI(TAG,"atecc end");
     udp_client_start();
 }

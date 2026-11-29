@@ -13,6 +13,8 @@
 #include "udp_client.h"
 #include "mpu_sensor.h"
 #include "encrypt.h"
+#include "atecc_key.h"
+
 
 #include "lwip/err.h"
 #include "lwip/sockets.h"
@@ -21,7 +23,9 @@
 
 
 #define HOST_IP_ADDR CONFIG_EXAMPLE_IPV4_ADDR
-
+#define REQUEST "PUBKEY_REQUEST"
+#define PUBKEY_LEN 64
+#define MAX_RETRIES 5
 
 #define PORT CONFIG_EXAMPLE_PORT
 
@@ -31,6 +35,11 @@ static uint8_t buffer[284];
 static uint8_t tag[16];
 static uint8_t ciphertext[256];
 static uint8_t nonce[12];
+static uint8_t request[14];
+uint8_t public_key[PUBKEY_LEN];
+uint8_t esp_rpi_pubkey[128];
+uint8_t o_esp_key[32];
+uint8_t o_rpi_key[32];
 
 static void udp_client_task(void *pvParameters)
 {
@@ -40,8 +49,12 @@ static void udp_client_task(void *pvParameters)
     mpu6050_gyro_value_t gyro;
     mpu6050_temp_value_t temp;
     mpu6050_handle_t sensor= mpu6050_init();
+    static uint8_t rpi_pubkey[PUBKEY_LEN];
+    static bool key_received;
+    static uint8_t ecdh_k[32];
 
-    encrypt_init();
+    atecc_init();
+    atecc_get_pubkey(public_key);
 
     while (1) {
 
@@ -66,9 +79,49 @@ static void udp_client_task(void *pvParameters)
 
         ESP_LOGI(TAG, "Socket created, sending to %s:%d", HOST_IP_ADDR, PORT);
 
-        int len=0;
+
+	memcpy(request, REQUEST,14);
+	for(int i= 0; i<MAX_RETRIES; i++){
+
+	int err= sendto(sock, request, sizeof(request), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
+	if(err< 0){ ESP_LOGE(TAG,"Sending pubkey request failed");
+			return;} else{ESP_LOGI(TAG,"Sent pubkey request");}
+
+        struct sockaddr_storage source_addr;
+	socklen_t addr_len = sizeof(source_addr);
+
+	 int rpi_key_len= recvfrom(sock, rpi_pubkey, sizeof(rpi_pubkey), 0,
+			   (struct sockaddr *)&source_addr, &addr_len);
+
+	if(rpi_key_len==PUBKEY_LEN){ key_received= true; break;}
+
+	vTaskDelay(pdMS_TO_TICKS(1000));
+
+	  }
+	if(!key_received){ESP_LOGI(TAG,"pubkey receiving failed");
+	close(sock);
+	return;}
+
+	else{
+
+	int err= sendto(sock, public_key, PUBKEY_LEN, 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
+        if(err< 0){ ESP_LOGE(TAG,"Sending esp pubkey  failed");
+                        return;} else{ESP_LOGI(TAG,"esp pubkey sent");}
+}
 
 
+	atecc_ecdh(rpi_pubkey, ecdh_k);
+	sha_verif(ecdh_k, 32, NULL);
+
+        memcpy(esp_rpi_pubkey, public_key, PUBKEY_LEN);
+        memcpy(esp_rpi_pubkey + PUBKEY_LEN, rpi_pubkey, PUBKEY_LEN);
+        my_hkdf(ecdh_k, o_esp_key, o_rpi_key, esp_rpi_pubkey);
+	sha_verif(o_esp_key, 32, NULL);
+	sha_verif(o_rpi_key, 32, NULL);
+
+	encrypt_init(o_esp_key, o_rpi_key);
+
+	int len=0;
         while (1) {
 
             mpu6050_read(sensor, &acce, &gyro, &temp);

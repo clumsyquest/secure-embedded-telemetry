@@ -13,9 +13,16 @@ dependencies:
     source:
       type: idf
     version: 5.4.4
+  mpu6050:
+    dependencies: []
+    source:
+      path: /home/hamed/telemetry/node/components/mpu6050
+      type: local
+    version: 1.2.1
 direct_dependencies:
 - espressif/esp-cryptoauthlib
+- espressif/mpu6050
 - idf
-manifest_hash: ec1f85a8dfce95470ac5ff72409cdd1f6b7ff12e37481b10a9b36294b83032b6
+manifest_hash: e73c45903abbe65567e49238e2fc80e7c8de8b2c14743b820f0765e6c870c3e3
 target: esp32s3
 version: 2.0.0
