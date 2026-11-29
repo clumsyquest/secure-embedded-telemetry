@@ -1,7 +1,8 @@
 #include <string.h>
 #include <sys/param.h>
 #include <stdio.h>
-
+#include <stdbool.h>
+#include <unistd.h>
 #include <errno.h>
 #include <sys/socket.h>
 #include <netdb.h>
@@ -10,29 +11,73 @@
 #include <unistd.h>
 
 #include "mbedtls/gcm.h"
+#include "mbedtls/ecp.h"
+#include "mbedtls/ecdh.h"
+#include "mbedtls/ctr_drbg.h"
+#include "mbedtls/entropy.h"
+#include "mbedtls/sha256.h"
+
+#include "rpi_encrypt.h"
 
 #define PORT 3333
+#define PUBKEY_LEN 66
+#define MAX_RETRIES 5
 
 static const char *TAG = "udp_server";
 
+
 static void udp_server_task(void)
 {
-    char rx_buffer[256];
+    char rx_buffer[282];
     char addr_str[128];
     int cipher_len=0;
     uint8_t decrypted[256];
     uint8_t *nonce;
     uint8_t *tag;
     uint8_t *ciphertext;
+    uint8_t esp_pubkey[PUBKEY_LEN];
+    bool key_received= false;
+    size_t olen;
 
-    static uint8_t key[32] = {0};          // mêmes 32 zéros que l'ESP
-    mbedtls_gcm_context ctx;
-    mbedtls_gcm_init(&ctx);
-    mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, key, 256);
+    uint8_t rpi_public_key[PUBKEY_LEN];
+    uint8_t ecdh_key[32];
+    uint8_t  o_esp_key[32];
+    uint8_t o_rpi_key[32];
+    uint8_t esp_rpi_pubkey[128];
+    int err;
 
     while (1) {
+		uint64_t valeur=0;
+		uint64_t *verif= &valeur;
 
-            struct sockaddr_in dest_addr;
+	        mbedtls_gcm_context esp_ctx;
+		mbedtls_gcm_context rpi_ctx;
+                mbedtls_gcm_init(&esp_ctx);
+		mbedtls_gcm_init(&rpi_ctx);
+
+                mbedtls_entropy_context entropy_ctx;
+		mbedtls_entropy_init(&entropy_ctx);
+
+		mbedtls_ctr_drbg_context ctr_drbg_ctx;
+		mbedtls_ctr_drbg_init(&ctr_drbg_ctx);
+		err= mbedtls_ctr_drbg_seed(&ctr_drbg_ctx, mbedtls_entropy_func, &entropy_ctx,
+                		           NULL, 0);
+		err_handler(err, "ctr_drbg seeding");
+
+
+		mbedtls_ecdh_context ecdh_ctx;
+		mbedtls_ecdh_init(&ecdh_ctx);
+
+		err= mbedtls_ecdh_setup(&ecdh_ctx, MBEDTLS_ECP_DP_SECP256R1);
+		err_handler(err, "ecdh setup");
+
+		err= mbedtls_ecdh_make_public(&ecdh_ctx, &olen, rpi_public_key,
+                        sizeof(rpi_public_key), mbedtls_ctr_drbg_random,
+                         &ctr_drbg_ctx);
+		err_handler(err, "ecdh making public key");
+
+
+	    struct sockaddr_in dest_addr;
             dest_addr.sin_addr.s_addr = htonl(INADDR_ANY);
             dest_addr.sin_family = AF_INET;
             dest_addr.sin_port = htons(PORT);
@@ -57,9 +102,80 @@ static void udp_server_task(void)
         }
         printf("%s: Socket bound, port %d\n",TAG, PORT);
 
+
+
         struct sockaddr_storage source_addr; // Large enough for both IPv4 or IPv6
         socklen_t socklen = sizeof(source_addr);
 
+	for(int attempt= 0; attempt< MAX_RETRIES; attempt ++){
+	int len= recvfrom(sock, rx_buffer, sizeof(rx_buffer) - 1, 0,
+			 (struct sockaddr *)&source_addr, &socklen);
+	if (len < 0) {
+        printf("Request reception failed: %d\n", errno);
+        continue;
+    	}
+
+    	if (len != 14 || memcmp(rx_buffer, "PUBKEY_REQUEST", 14) != 0) {
+        printf("Invalid request\n");
+        continue;
+   	}
+
+
+	else if (len == 14 && memcmp(rx_buffer, "PUBKEY_REQUEST", 14)==0){
+
+        strcpy(addr_str, inet_ntoa(((struct sockaddr_in *)&source_addr)->sin_addr));
+	printf("public key request from: %s\n", addr_str);
+        int err= sendto(sock, rpi_public_key + 2, sizeof(rpi_public_key)
+		- 2, 0, (struct sockaddr *)&source_addr, socklen);
+
+
+        if(err< 0){ printf("%s: Sending pubkey failed\n",TAG);
+                        return;} else{printf("%s: Sent pubkey\n",TAG);
+
+         int esp_key_len= recvfrom(sock, esp_pubkey + 2, sizeof(esp_pubkey)
+			- 2, 0, (struct sockaddr *)&source_addr, &socklen);
+
+        if(esp_key_len==PUBKEY_LEN - 2){ key_received= true; break;}
+
+		sleep(1);}}}
+
+        if(!key_received){printf("%s: pubkey receiving failed", TAG);
+        close(sock);
+        return;}
+
+	else {
+	esp_pubkey[0]= 0x41 ;
+        esp_pubkey[1]= 0x04;
+	printf("esp_pubkey: ");
+	for (int i= 0; i<PUBKEY_LEN; i++){
+	if (i<63)
+	printf("%.2x,",esp_pubkey[i]);
+	else printf("%.2x\n",esp_pubkey[i]);
+
+	}}
+
+
+    err= mbedtls_ecdh_read_public(&ecdh_ctx, esp_pubkey, sizeof(esp_pubkey));
+    err_handler(err, "ecdh reading public key");
+
+    err= mbedtls_ecdh_calc_secret(&ecdh_ctx, &olen, ecdh_key, sizeof(ecdh_key),
+                             mbedtls_ctr_drbg_random, &ctr_drbg_ctx);
+    err_handler(err, "ecdh calculating secret");
+    sha_verif(ecdh_key, 32, NULL);
+
+    mbedtls_ecdh_free(&ecdh_ctx);
+    mbedtls_ctr_drbg_free(&ctr_drbg_ctx);
+    mbedtls_entropy_free(&entropy_ctx);
+
+    memcpy(esp_rpi_pubkey, esp_pubkey + 2, sizeof(esp_pubkey) - 2);
+    memcpy(esp_rpi_pubkey + sizeof(esp_pubkey) - 2, rpi_public_key + 2, sizeof(rpi_public_key) - 2);
+    my_hkdf(ecdh_key, o_esp_key, o_rpi_key, esp_rpi_pubkey);
+
+    sha_verif(o_esp_key, 32,NULL);
+    sha_verif(o_rpi_key, 32,NULL);
+
+    mbedtls_gcm_setkey(&esp_ctx, MBEDTLS_CIPHER_ID_AES, o_esp_key, 256);
+    mbedtls_gcm_setkey(&rpi_ctx, MBEDTLS_CIPHER_ID_AES, o_rpi_key, 256);
 
         while (1) {
             printf("%s: Waiting for data\n", TAG);
@@ -79,13 +195,17 @@ static void udp_server_task(void)
 		ciphertext= (uint8_t *)rx_buffer + 12;
 		tag=  (uint8_t *)rx_buffer + 12 + cipher_len;
 
-		int ret= mbedtls_gcm_auth_decrypt(&ctx,cipher_len,nonce,12,NULL,0,tag,16,ciphertext,decrypted);
-                if (ret==0){
+		int ret= mbedtls_gcm_auth_decrypt(&esp_ctx,cipher_len,nonce,12,NULL,0,tag,16,ciphertext,decrypted);
+		if( ret != 0){ printf("%s: paquet rejeté (tag invalide)\n", TAG); continue;}
+		int check= anti_rejeu(verif, nonce);
+                if (check){
 		decrypted[cipher_len] = 0; // Null-terminate whatever we received and treat like a string...
                 printf("%s: Received %d bytes from %s:\n",TAG, len, addr_str);
                 printf("%s: %s\n",TAG, decrypted);}
 
-		else printf("%s: paquet rejeté (tag invalide)\n", TAG);
+
+		else printf("%s: paquet rejouer\n", TAG);
+
 
                 }
             }

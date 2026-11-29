@@ -1,87 +1,139 @@
 # Secure Embedded Telemetry
 
-A bare-metal sensor node that sends **encrypted, authenticated** telemetry to a **hardened embedded-Linux gateway**.
+Secure embedded telemetry system based on an ESP32-S3 and a Raspberry Pi Zero 2 W.
 
-Built in public as I learn embedded Linux and embedded security — from bare-metal microcontrollers to the Linux kernel. Real bugs, real fixes, nothing hidden.
-
-> Status: 🚧 Work in progress · Milestone 1 complete (telemetry link online).
-
----
-
-## Why this project
-
-Nearly every connected product now needs *security by design* — encryption, a minimal attack surface, and proper vulnerability handling (see the EU Cyber Resilience Act, mandatory from Dec 2027). This project builds exactly that, end to end, on real hardware:
-
-- a **constrained sensor node** (bare-metal) that trusts nothing and encrypts everything it sends;
-- a **Linux gateway** that verifies, logs, and is progressively hardened;
-- a written **threat model** and a documented hardening pass.
-
-It is both a learning project and a portfolio piece for embedded / real-time / security roles.
-
----
+The project implements a secure communication channel between an embedded sensor node and a Linux gateway. It combines elliptic-curve key exchange, symmetric key derivation, authenticated encryption and replay protection.
 
 ## Architecture
 
-```
-   [ Sensor ]                              [ Raspberry Pi Zero 2 W — Linux ]
-       |                                              |
-   [ ESP32 ]  --- WiFi / UDP (AES encrypted) --->  [ gateway service ]
-   read + encrypt                                   decrypt -> verify -> log
-   + replay counter                                 -> dashboard
-```
+```text
+                  ESP32-S3
+        ┌──────────────────────────┐
+        │       MPU6050            │
+        │     Sensor data          │
+        ├──────────────────────────┤
+        │     ATECC608A            │
+        │   Cryptographic device   │
+        ├──────────────────────────┤
+        │       ECDH P-256         │
+        │       HKDF-SHA256        │
+        │       AES-256-GCM        │
+        └────────────┬─────────────┘
+                     │
+                  Wi-Fi / UDP
+                     │
+        ┌────────────▼─────────────┐
+        │    Raspberry Pi Zero 2 W │
+        │                          │
+        │       ECDH P-256         │
+        │       HKDF-SHA256        │
+        │       AES-256-GCM        │
+        │       Anti-replay        │
+        │                          │
+        │   Telemetry reception    │
+        │   Authentication        │
+        │   Decryption             │
+        └──────────────────────────┘
 
-**Security principle:** the node trusts nothing; the gateway verifies everything. Every message is encrypted (AES) and numbered (counter) to defeat replay attacks.
 
----
+Features
+- Sensor data acquisition using an MPU6050.
+- Wi-Fi communication between the ESP32-S3 and Raspberry Pi.
+- UDP-based telemetry transport.
+- ECDH key exchange using the NIST P-256 elliptic curve.
+- HKDF-SHA256 for session key derivation.
+- Separate directional keys for ESP32-to-Raspberry Pi and Raspberry Pi-to-ESP32 communication.
+- AES-256-GCM authenticated encryption.
+- Authentication tag verification.
+- Counter-based replay protection on the gateway.
+- ATECC608A integration through CryptoAuthLib.
+Cryptographic workflow
+1. Key exchange
+The ESP32-S3 and Raspberry Pi exchange their public keys.
 
-## Roadmap
+Both devices use ECDH with the P-256 curve to derive the same shared secret.
+2. Key derivation
+The shared secret is processed by HKDF-SHA256.
 
-| # | Milestone | Status |
-|---|---|---|
-| 0 | **Headless Linux gateway online** (flash, Wi-Fi, SSH key auth) | ✅ Done |
-| 1 | Telemetry link — ESP32 → Wi-Fi/UDP → Pi (plaintext first) | ✅ Done |
-| 2 | Security layer — AES payload + anti-replay counter + threat model | ⬜ |
-| 3 | Gateway as a real service — systemd, logging, small dashboard | ⬜ |
-| 4 | Hardening — read-only rootfs, firewall, key-only SSH, write-up | ⬜ |
-| 5 | Custom **Buildroot** image that boots and runs the service | ⬜ |
-| 6 | Sub-GHz radio transport (STM32 + SPIRIT1) as an alternative link | ⬜ |
+The derivation uses:
+- A salt derived from the SHA-256 hash of the concatenated public keys.
+- Different context strings for each communication direction.
+This produces separate 256-bit encryption keys.
+3. Authenticated encryption
+Telemetry data is encrypted using AES-256-GCM.
 
-Full milestone details: [`docs/`](docs/).
+The UDP packet has the following structure:
+Field	Size
+Nonce	12 bytes
+Ciphertext	Variable
+Authentication tag	16 bytes
 
----
+The Raspberry Pi verifies the authentication tag before accepting the decrypted telemetry.
+4. Replay protection
+A counter is incorporated into the nonce.
 
-## Hardware
+The Raspberry Pi extracts the counter and checks that it is greater than the last accepted value for the current session.
 
-- **Gateway:** Raspberry Pi Zero 2 W (ARM Cortex-A53, aarch64) + microSD
-- **Node:** ESP32 (Wi-Fi) — STM32 + SPIRIT1 sub-GHz radio for the later transport
-- Sensors, multimeter, soldering iron
+Packets with an old or repeated counter are rejected.
+Hardware
+Component	Role
+ESP32-S3	Embedded telemetry node
+MPU6050	Accelerometer and gyroscope
+ATECC608A	Hardware cryptographic device
+Raspberry Pi Zero 2 W	Linux gateway
 
----
-
-## Repository layout
-
-```
-.
+Software and technologies
+ESP32-S3
+- ESP-IDF
+- C
+- FreeRTOS
+- Mbed TLS
+- CryptoAuthLib
+- I²C
+- Wi-Fi and UDP
+Raspberry Pi
+- Linux
+- C
+- GCC
+- POSIX sockets
+- Mbed TLS
+- UDP
+Repository structure
+secure-embedded-telemetry/
 ├── README.md
 ├── docs/
-│   ├── 00-headless-pi-setup.md   # Milestone 0 — headless gateway
-│   ├── 01-telemetry-link.md      # Milestone 1 — telemetry link + hurdles
-│   └── images/                   # proof screenshots
-├── node/                         # sensor-node firmware (ESP32)
-├── gateway/                      # gateway service (Pi)
-└── .gitignore
-```
+│   ├── 00-headless-pi-setup.md
+│   ├── 01-telemetry-link.md
+│   ├── 02-security-aes-gcm.md
+│   └── images/
+├── node/
+│   ├── components/
+│   └── main/
+│       ├── atecc_key.c
+│       ├── encrypt.c
+│       ├── mpu_sensor.c
+│       ├── self_test.c
+│       ├── telemetry.c
+│       ├── udp_client.c
+│       └── wifi_connect.c
+└── rpi/
+    ├── udp_server.c
+    ├── rpi_encrypt.c
+    └── rpi_encrypt.h
 
----
 
-## Progress log
+Documentation
+The docs/ directory contains the project documentation, including:
+- Raspberry Pi headless setup.
+- Initial telemetry communication.
+- Cryptographic protection and secure communication.
+Security considerations
+This project is a technical demonstrator, not a production-ready security solution.
 
-- M1 — done. ESP32-S3 reads an MPU-6050 (accel/gyro/temp) over I2C and streams it as JSON over Wi-Fi/UDP to the Pi gateway, which receives and logs it. Plaintext for now. Modular firmware (wifi / udp / sensor), matching UDP server in plain C on the Pi. Notes and hurdles in docs/01-telemetry-link.md.
-
----
-
-## About
-
-I'm an embedded-systems engineering student (EHTP – Centrale Nantes) building toward embedded security. I document this project as I go.
-
-- GitHub: [github.com/clumsyquest](https://github.com/clumsyquest)
+Known limitations:
+- The public-key exchange is not authenticated, so it remains vulnerable to man-in-the-middle attacks.
+- Replay protection state is stored in RAM and is not persistent across gateway restarts.
+- Secure boot and firmware update verification are not implemented.
+- Production key provisioning and device lifecycle management are outside the current scope.
+Project objective
+The objective is to develop and understand a secure embedded communication chain, from sensor acquisition and firmware implementation to cryptographic protection and Linux gateway integration.
