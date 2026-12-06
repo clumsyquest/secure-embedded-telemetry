@@ -26,7 +26,8 @@
 #define REQUEST "PUBKEY_REQUEST"
 #define PUBKEY_LEN 64
 #define MAX_RETRIES 5
-
+#define HANDSHAKE 0x01
+#define SENDING_DATA 0x02
 #define PORT CONFIG_EXAMPLE_PORT
 
 static const char *TAG = "UDP Protocol";
@@ -35,14 +36,15 @@ static uint8_t buffer[284];
 static uint8_t tag[16];
 static uint8_t ciphertext[256];
 static uint8_t nonce[12];
-static uint8_t request[14];
+static uint8_t request[15];
 uint8_t public_key[PUBKEY_LEN];
 uint8_t esp_rpi_pubkey[128];
 uint8_t o_esp_key[32];
 uint8_t o_rpi_key[32];
-
+uint8_t hand_shake[1];
 static void udp_client_task(void *pvParameters)
 {
+
     int addr_family = 0;
     int ip_protocol = 0;
     mpu6050_acce_value_t acce;
@@ -57,13 +59,17 @@ static void udp_client_task(void *pvParameters)
     atecc_get_pubkey(public_key);
 
     while (1) {
-
+        struct sockaddr_storage source_addr;
+        socklen_t addr_len = sizeof(source_addr);
         struct sockaddr_in dest_addr;
         dest_addr.sin_addr.s_addr = inet_addr(HOST_IP_ADDR);
         dest_addr.sin_family = AF_INET;
         dest_addr.sin_port = htons(PORT);
         addr_family = AF_INET;
         ip_protocol = IPPROTO_IP;
+
+        uint8_t packet[1];
+        packet[0]= HANDSHAKE;
 
         int sock = socket(addr_family, SOCK_DGRAM, ip_protocol);
         if (sock < 0) {
@@ -78,17 +84,15 @@ static void udp_client_task(void *pvParameters)
         setsockopt (sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
 
         ESP_LOGI(TAG, "Socket created, sending to %s:%d", HOST_IP_ADDR, PORT);
+	request[0]= HANDSHAKE;
 
-
-	memcpy(request, REQUEST,14);
+	memcpy(request + 1, REQUEST,14);
 	for(int i= 0; i<MAX_RETRIES; i++){
 
 	int err= sendto(sock, request, sizeof(request), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
 	if(err< 0){ ESP_LOGE(TAG,"Sending pubkey request failed");
 			return;} else{ESP_LOGI(TAG,"Sent pubkey request");}
 
-        struct sockaddr_storage source_addr;
-	socklen_t addr_len = sizeof(source_addr);
 
 	 int rpi_key_len= recvfrom(sock, rpi_pubkey, sizeof(rpi_pubkey), 0,
 			   (struct sockaddr *)&source_addr, &addr_len);
@@ -121,9 +125,13 @@ static void udp_client_task(void *pvParameters)
 
 	encrypt_init(o_esp_key, o_rpi_key);
 
-	int len=0;
-        while (1) {
 
+        while (1) {
+	    int len= recvfrom(sock, hand_shake, 1, 0,
+                           (struct sockaddr *)&source_addr, &addr_len);
+	    if(len == 1 && !memcmp(hand_shake,packet, 1)){
+			printf("restarting handshake\n");
+			break;}
             mpu6050_read(sensor, &acce, &gyro, &temp);
 
             len= snprintf((char *)payload, sizeof(payload),
@@ -139,11 +147,13 @@ static void udp_client_task(void *pvParameters)
             }
 
 
+
+
 	    gcm_encrypt(payload, len, ciphertext, tag, nonce);
 
-	    memcpy(buffer,nonce,sizeof(nonce));
-	    memcpy(buffer + sizeof(nonce),ciphertext,len);
-	    memcpy(buffer + len + sizeof(nonce),tag,sizeof(tag));
+	    memcpy(buffer ,nonce,sizeof(nonce));
+	    memcpy(buffer + sizeof(nonce) ,ciphertext,len);
+	    memcpy(buffer + len + sizeof(nonce) ,tag,sizeof(tag));
 
            int buffer_len= sizeof(nonce) + sizeof(tag) + len;
 

@@ -9,6 +9,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "mbedtls/gcm.h"
 #include "mbedtls/ecp.h"
@@ -22,13 +23,14 @@
 #define PORT 3333
 #define PUBKEY_LEN 66
 #define MAX_RETRIES 5
-
+#define HANDSHAKE 0x01
+#define SENDING_DATA 0x02
 static const char *TAG = "udp_server";
 
 
 static void udp_server_task(void)
 {
-    char rx_buffer[282];
+    char rx_buffer[284];
     char addr_str[128];
     int cipher_len=0;
     uint8_t decrypted[256];
@@ -115,13 +117,14 @@ static void udp_server_task(void)
         continue;
     	}
 
-    	if (len != 14 || memcmp(rx_buffer, "PUBKEY_REQUEST", 14) != 0) {
-        printf("Invalid request\n");
-        continue;
-   	}
+        if(rx_buffer[0] != HANDSHAKE){printf("received data instead of key request\n");
+	uint8_t shake[1];
+	shake[0]= HANDSHAKE;
+        sendto(sock, shake, 1, 0, (struct sockaddr *)&source_addr,
+                        socklen);
+			continue; }
 
-
-	else if (len == 14 && memcmp(rx_buffer, "PUBKEY_REQUEST", 14)==0){
+	else if (len > 0 && memcmp(rx_buffer + 1, "PUBKEY_REQUEST", 14)==0){
 
         strcpy(addr_str, inet_ntoa(((struct sockaddr_in *)&source_addr)->sin_addr));
 	printf("public key request from: %s\n", addr_str);
@@ -180,6 +183,11 @@ static void udp_server_task(void)
         while (1) {
             printf("%s: Waiting for data\n", TAG);
             int len = recvfrom(sock, rx_buffer, sizeof(rx_buffer) - 1, 0, (struct sockaddr *)&source_addr, &socklen);
+	    if(len < 1) continue;
+	    if(rx_buffer[0] == HANDSHAKE && memcmp(rx_buffer + 1,
+			"PUBKEY_REQUEST", 14)==0){
+		printf("restarting handshake\n"); break;}
+
             // Error occurred during receiving
             if (len < 28) {
                 printf("%s: recvfrom failed: len %d\n",TAG, len);
@@ -195,6 +203,8 @@ static void udp_server_task(void)
 		ciphertext= (uint8_t *)rx_buffer + 12;
 		tag=  (uint8_t *)rx_buffer + 12 + cipher_len;
 
+
+
 		int ret= mbedtls_gcm_auth_decrypt(&esp_ctx,cipher_len,nonce,12,NULL,0,tag,16,ciphertext,decrypted);
 		if( ret != 0){ printf("%s: paquet rejeté (tag invalide)\n", TAG); continue;}
 		int check= anti_rejeu(verif, nonce);
@@ -203,6 +213,10 @@ static void udp_server_task(void)
                 printf("%s: Received %d bytes from %s:\n",TAG, len, addr_str);
                 printf("%s: %s\n",TAG, decrypted);}
 
+		FILE *log= fopen("/home/clumsyquest/telemetry/data.log", "a");
+		if(log){
+			fprintf(log, "{\"tp\":%ld,\"data\":%s}\n",(long)time(NULL), decrypted);
+			fclose(log);}
 
 		else printf("%s: paquet rejouer\n", TAG);
 

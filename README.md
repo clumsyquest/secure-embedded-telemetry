@@ -105,6 +105,9 @@ secure-embedded-telemetry/
 │   ├── 00-headless-pi-setup.md
 │   ├── 01-telemetry-link.md
 │   ├── 02-security-aes-gcm.md
+│   ├── JOURNAL3.md
+│   ├── HARDENING.md
+│   ├── THREAT_MODEL_J4.md
 │   └── images/
 ├── node/
 │   ├── components/
@@ -119,7 +122,14 @@ secure-embedded-telemetry/
 └── rpi/
     ├── udp_server.c
     ├── rpi_encrypt.c
-    └── rpi_encrypt.h
+    ├── rpi_encrypt.h
+    ├── systemd/
+    │   ├── secure-telemetry-gw.service
+    │   └── flask_app.service
+    ├── config/
+    │   ├── nftables.conf
+    │   └── journald-override.conf
+    └── dashboard/
 
 
 Documentation
@@ -127,12 +137,24 @@ The docs/ directory contains the project documentation, including:
 - Raspberry Pi headless setup.
 - Initial telemetry communication.
 - Cryptographic protection and secure communication.
+Gateway operations and hardening
+The Raspberry Pi gateway runs as a systemd service (auto-start, auto-restart on crash), with a minimal Flask dashboard for live telemetry visibility and persistent logging via journald and a local data log.
+
+The gateway has been hardened following a documented threat model (see docs/THREAT_MODEL_J4.md):
+- SSH access restricted to public-key authentication only.
+- Default-deny firewall (nftables), allowing only the ports actually in use.
+- Unused default services disabled (rpcbind, avahi-daemon).
+- Read-only root filesystem (overlay), limiting the persistence of any unauthorized modification across reboots.
+
+See docs/HARDENING.md for implementation details and docs/JOURNAL3.md for the service/dashboard setup.
+
 Security considerations
 This project is a technical demonstrator, not a production-ready security solution.
 
 Known limitations:
 - The public-key exchange is not authenticated, so it remains vulnerable to man-in-the-middle attacks.
 - Replay protection state is stored in RAM and is not persistent across gateway restarts.
+- The ECDH private key currently lives in TempKey (ephemeral RAM-based storage on the ATECC608A) rather than in a permanently locked slot, due to a provisioning mistake during configuration — hardware-backed, non-exportable key storage is not yet achieved.
 - Secure boot and firmware update verification are not implemented.
 - Production key provisioning and device lifecycle management are outside the current scope.
 Project objective

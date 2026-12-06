@@ -1,0 +1,12 @@
+[Unit]
+Description=Secure telemetry gateway (UDP receiver and decryption)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/stdbuf -oL /home/clumsyquest/telemetry/udp_server
+Restart=always
+User=clumsyquest
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Monitoring the secure telemetry data
+After=secure-telemetry-gw.service
+Wants=secure-telemetry-gw.service
+
+[Service]
+WorkingDirectory=/home/clumsyquest/flask_project
+ExecStart=/home/clumsyquest/flask_project/.venv/bin/python3 /home/clumsyquest/flask_project/app.py
+Restart=always
+User=clumsyquest
+
+[Install]
+WantedBy=multi-user.target
