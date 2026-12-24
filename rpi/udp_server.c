@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/time.h>
 
 #include "mbedtls/gcm.h"
 #include "mbedtls/ecp.h"
@@ -234,7 +235,7 @@ static void udp_server_task(void)
 
 int main(void)
 {
-
+  setvbuf(stdout, NULL, _IOLBF, 0);
   udp_server_task();
   return 0;
 }

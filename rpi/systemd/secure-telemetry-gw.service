@@ -4,9 +4,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/stdbuf -oL /home/clumsyquest/telemetry/udp_server
+ExecStart=/usr/sbin/udp_server
 Restart=always
-User=clumsyquest
+User=telemetry
 
 [Install]
 WantedBy=multi-user.target
