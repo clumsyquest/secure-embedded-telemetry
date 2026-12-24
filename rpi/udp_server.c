@@ -214,7 +214,7 @@ static void udp_server_task(void)
                 printf("%s: Received %d bytes from %s:\n",TAG, len, addr_str);
                 printf("%s: %s\n",TAG, decrypted);}
 
-		FILE *log= fopen("/home/clumsyquest/telemetry/data.log", "a");
+		FILE *log= fopen("/var/lib/data.log", "a");
 		if(log){
 			fprintf(log, "{\"tp\":%ld,\"data\":%s}\n",(long)time(NULL), decrypted);
 			fclose(log);}
