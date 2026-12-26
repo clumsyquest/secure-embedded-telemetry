@@ -4,10 +4,9 @@ After=secure-telemetry-gw.service
 Wants=secure-telemetry-gw.service
 
 [Service]
-WorkingDirectory=/home/clumsyquest/flask_project
-ExecStart=/home/clumsyquest/flask_project/.venv/bin/python3 /home/clumsyquest/flask_project/app.py
+ExecStart=/usr/bin/python3 /usr/lib/secure-telemetry-dashboard/app.py
 Restart=always
-User=clumsyquest
+User=dashboard
 
 [Install]
 WantedBy=multi-user.target
