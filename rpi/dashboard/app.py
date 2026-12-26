@@ -4,7 +4,7 @@ from flask import Flask, render_template_string
 
 app = Flask(__name__)
 
-LOG_FILE = Path("/home/clumsyquest/telemetry/data.log")
+LOG_FILE = Path("/var/lib/secure-telemetry/data.log")
 HISTORY_SIZE = 20
 
 PAGE = """
