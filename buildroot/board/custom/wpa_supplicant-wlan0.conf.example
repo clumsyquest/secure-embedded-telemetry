@@ -1,0 +1,13 @@
+# WPA-PSK
+# note that this file should be place in /rootfs-overlay/etc/wpa_applicant
+#it is here because it's an example and i don't want it in the final image
+#replace myssid and mypasswd with your actual ssid and password
+
+country=FR
+network={
+        ssid="myssid"
+        key_mgmt=WPA-PSK
+        proto=RSN
+        pairwise=CCMP
+        psk="mypasswd"
+}

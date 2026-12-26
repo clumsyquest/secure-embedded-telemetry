@@ -1,0 +1,6 @@
+
+enable wpa_supplicant@.service wlan0
+enable secure-telemetry-gw.service
+enable flask_app.service
+
+disable wpa_supplicant.service

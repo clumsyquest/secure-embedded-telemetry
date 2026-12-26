@@ -1,0 +1,3 @@
+source "$BR2_EXTERNAL_TELEMETRY_PATH/package/udp_server/Config.in"
+source "$BR2_EXTERNAL_TELEMETRY_PATH/package/flask_project/Config.in"
+

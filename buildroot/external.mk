@@ -1,0 +1,2 @@
+TELEMETRY_VERSION = c8199b79d2741c8b15751e05010d21b6796eaa69
+include $(sort $(wildcard $(BR2_EXTERNAL_TELEMETRY_PATH)/package/*/*.mk))

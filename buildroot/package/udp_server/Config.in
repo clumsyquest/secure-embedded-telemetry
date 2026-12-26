@@ -1,0 +1,7 @@
+config BR2_PACKAGE_UDP_SERVER
+	bool "udp_server"
+	select BR2_PACKAGE_MBEDTLS
+	help
+	   udp server for the secured telemetry project
+	   
+	   https://github.com/clumsyquest/secure-embedded-telemetry

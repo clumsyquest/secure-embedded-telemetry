@@ -1,0 +1,9 @@
+[Match]
+Type=wlan
+WLANInterfaceType=station
+Name=wlan0
+SSID=*
+
+[Network]
+DHCP=yes
+(END)

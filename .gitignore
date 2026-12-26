@@ -35,3 +35,6 @@ sdkconfig
 
 # Editor
 .vscode/
+
+# wpa_supplicant config to rotect my ssid and password
+/buildroot/board/custom/rootfs-overlay/etc/wpa_supplicant/wpa_supplicant-wlan0.conf

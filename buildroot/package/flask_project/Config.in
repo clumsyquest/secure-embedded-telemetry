@@ -1,0 +1,11 @@
+config BR2_PACKAGE_FLASK_PROJECT
+	bool "flask_project"
+	depends on BR2_USE_WCHAR
+        depends on BR2_USE_MMU
+        depends on BR2_TOOLCHAIN_HAS_THREADS # libffi
+        depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_PYTHON3
+	help
+	  flask dashboard
+
+	  https://github.com/clumsyquest/secure-embedded-telemetry
