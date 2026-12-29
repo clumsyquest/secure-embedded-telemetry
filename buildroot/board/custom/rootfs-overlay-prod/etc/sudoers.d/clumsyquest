@@ -1,0 +1,4 @@
+clumsyquest ALL=(root) NOPASSWD: /usr/bin/systemctl restart secure-telemetry-gw.service
+clumsyquest ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+clumsyquest ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
+clumsyquest ALL=(root) NOPASSWD: /usr/bin/systemctl restart flask_app.service
